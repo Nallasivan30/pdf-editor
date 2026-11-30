@@ -82,7 +82,17 @@ export function RightSidebar() {
             <label className="mb-1 block text-[11px] text-[var(--muted-foreground)]">Content</label>
             <Textarea
               value={selectedNative.newText}
-              onChange={(e) => updateNativeReplacement(selectedNative.id, { newText: e.target.value })}
+              onChange={(e) => {
+                const text = e.target.value;
+                const lines = Math.max(1, text.split(/\r?\n/).length);
+                const pageH = currentPageMeta?.heightPt || 792;
+                updateNativeReplacement(selectedNative.id, {
+                  newText: text,
+                  ...(!selectedNative.customSized
+                    ? { height: Math.max(0.008, (selectedNative.fontSize * 1.18 * lines) / pageH) }
+                    : {}),
+                });
+              }}
               className="min-h-[76px] text-xs"
             />
           </div>
@@ -114,11 +124,17 @@ export function RightSidebar() {
                 <Button
                   size="icon"
                   variant="outline"
-                  onClick={() =>
+                  onClick={() => {
+                    const nextSize = Math.max(6, Math.round((selectedNative.fontSize - 1) * 10) / 10);
+                    const lines = Math.max(1, selectedNative.newText.split(/\r?\n/).length);
+                    const pageH = currentPageMeta?.heightPt || 792;
                     updateNativeReplacement(selectedNative.id, {
-                      fontSize: Math.max(6, Math.round((selectedNative.fontSize - 1) * 10) / 10),
-                    })
-                  }
+                      fontSize: nextSize,
+                      ...(!selectedNative.customSized
+                        ? { height: Math.max(0.008, (nextSize * 1.18 * lines) / pageH) }
+                        : {}),
+                    });
+                  }}
                   aria-label="Decrease font size"
                 >
                   -
@@ -129,21 +145,33 @@ export function RightSidebar() {
                   max={72}
                   step={0.5}
                   value={selectedNative.fontSize}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    const nextSize = Math.max(6, Math.min(72, Number(e.target.value) || 12));
+                    const lines = Math.max(1, selectedNative.newText.split(/\r?\n/).length);
+                    const pageH = currentPageMeta?.heightPt || 792;
                     updateNativeReplacement(selectedNative.id, {
-                      fontSize: Math.max(6, Math.min(72, Number(e.target.value) || 12)),
-                    })
-                  }
+                      fontSize: nextSize,
+                      ...(!selectedNative.customSized
+                        ? { height: Math.max(0.008, (nextSize * 1.18 * lines) / pageH) }
+                        : {}),
+                    });
+                  }}
                   className="h-8 text-center text-xs"
                 />
                 <Button
                   size="icon"
                   variant="outline"
-                  onClick={() =>
+                  onClick={() => {
+                    const nextSize = Math.min(72, Math.round((selectedNative.fontSize + 1) * 10) / 10);
+                    const lines = Math.max(1, selectedNative.newText.split(/\r?\n/).length);
+                    const pageH = currentPageMeta?.heightPt || 792;
                     updateNativeReplacement(selectedNative.id, {
-                      fontSize: Math.min(72, Math.round((selectedNative.fontSize + 1) * 10) / 10),
-                    })
-                  }
+                      fontSize: nextSize,
+                      ...(!selectedNative.customSized
+                        ? { height: Math.max(0.008, (nextSize * 1.18 * lines) / pageH) }
+                        : {}),
+                    });
+                  }}
                   aria-label="Increase font size"
                 >
                   +
@@ -162,11 +190,54 @@ export function RightSidebar() {
               max={48}
               step={0.5}
               value={selectedNative.fontSize}
-              onChange={(e) =>
-                updateNativeReplacement(selectedNative.id, { fontSize: Number(e.target.value) })
-              }
+              onChange={(e) => {
+                const nextSize = Number(e.target.value);
+                const lines = Math.max(1, selectedNative.newText.split(/\r?\n/).length);
+                const pageH = currentPageMeta?.heightPt || 792;
+                updateNativeReplacement(selectedNative.id, {
+                  fontSize: nextSize,
+                  ...(!selectedNative.customSized
+                    ? { height: Math.max(0.008, (nextSize * 1.18 * lines) / pageH) }
+                    : {}),
+                });
+              }}
               className="w-full"
             />
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="mb-1 block text-[11px] text-[var(--muted-foreground)]">Width (%)</label>
+              <Input
+                type="number"
+                min={2}
+                max={96}
+                value={Math.round(selectedNative.width * 100)}
+                onChange={(e) =>
+                  updateNativeReplacement(selectedNative.id, {
+                    width: Math.max(0.02, Math.min(0.96, (Number(e.target.value) || 10) / 100)),
+                    customSized: true,
+                  })
+                }
+                className="h-8 text-xs"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] text-[var(--muted-foreground)]">Height (%)</label>
+              <Input
+                type="number"
+                min={1}
+                max={96}
+                value={Math.max(1, Math.round(selectedNative.height * 100))}
+                onChange={(e) =>
+                  updateNativeReplacement(selectedNative.id, {
+                    height: Math.max(0.008, Math.min(0.96, (Number(e.target.value) || 2) / 100)),
+                    customSized: true,
+                  })
+                }
+                className="h-8 text-xs"
+              />
+            </div>
           </div>
 
           <div className="flex items-center gap-2">
@@ -458,6 +529,35 @@ function TextPropertiesForm({
               +
             </Button>
           </div>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-2">
+        <div>
+          <label className="mb-1 block text-[11px] text-[var(--muted-foreground)]">Width (%)</label>
+          <Input
+            type="number"
+            min={3}
+            max={96}
+            value={Math.round(element.width * 100)}
+            onChange={(e) =>
+              onChange({ width: Math.max(0.03, Math.min(0.96, (Number(e.target.value) || 20) / 100)) })
+            }
+            className="h-8 text-xs"
+          />
+        </div>
+        <div>
+          <label className="mb-1 block text-[11px] text-[var(--muted-foreground)]">Height (%)</label>
+          <Input
+            type="number"
+            min={2}
+            max={96}
+            value={Math.max(2, Math.round(element.height * 100))}
+            onChange={(e) =>
+              onChange({ height: Math.max(0.02, Math.min(0.96, (Number(e.target.value) || 8) / 100)) })
+            }
+            className="h-8 text-xs"
+          />
         </div>
       </div>
 

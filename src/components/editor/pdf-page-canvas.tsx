@@ -56,7 +56,8 @@ export function PdfPageCanvas({
   } | null>(null);
   const [freehandPoints, setFreehandPoints] = React.useState<Point2D[] | null>(null);
   const dragStateRef = React.useRef<{
-    mode: "move" | "resize";
+    targetKind: "element" | "native";
+    mode: "move" | "resize" | "resize-w" | "resize-h";
     elementId: string;
     startClientX: number;
     startClientY: number;
@@ -77,6 +78,7 @@ export function PdfPageCanvas({
   const updateElement = useEditorStore((s) => s.updateElement);
   const toolDefaults = useEditorStore((s) => s.toolDefaults);
   const upsertNativeReplacement = useEditorStore((s) => s.upsertNativeReplacement);
+  const updateNativeReplacement = useEditorStore((s) => s.updateNativeReplacement);
   const nativeReplacements = useEditorStore((s) => s.nativeReplacements);
   const watermark = useEditorStore((s) => s.watermark);
 
@@ -310,31 +312,36 @@ export function PdfPageCanvas({
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    // Handle moving/resizing existing element
+    // Handle moving/resizing existing element or Mode A replacement
     if (dragStateRef.current && containerRef.current) {
       const rect = containerRef.current.getBoundingClientRect();
       const dx = (e.clientX - dragStateRef.current.startClientX) / rect.width;
       const dy = (e.clientY - dragStateRef.current.startClientY) / rect.height;
       const st = dragStateRef.current;
 
-      if (st.mode === "move") {
-        updateElement(
+      const patch =
+        st.mode === "move"
+          ? {
+              x: Math.min(0.95, Math.max(0, st.origX + dx)),
+              y: Math.min(0.95, Math.max(0, st.origY + dy)),
+            }
+          : st.mode === "resize-w"
+            ? { width: Math.max(0.015, Math.min(1 - st.origX, st.origW + dx)) }
+            : st.mode === "resize-h"
+              ? { height: Math.max(0.008, Math.min(1 - st.origY, st.origH + dy)) }
+              : {
+                  width: Math.max(0.015, Math.min(1 - st.origX, st.origW + dx)),
+                  height: Math.max(0.008, Math.min(1 - st.origY, st.origH + dy)),
+                };
+
+      if (st.targetKind === "native") {
+        updateNativeReplacement(
           st.elementId,
-          {
-            x: Math.min(0.95, Math.max(0, st.origX + dx)),
-            y: Math.min(0.95, Math.max(0, st.origY + dy)),
-          },
+          { ...patch, ...(st.mode !== "move" ? { customSized: true } : {}) },
           false
         );
       } else {
-        updateElement(
-          st.elementId,
-          {
-            width: Math.max(0.03, Math.min(1 - st.origX, st.origW + dx)),
-            height: Math.max(0.02, Math.min(1 - st.origY, st.origH + dy)),
-          },
-          false
-        );
+        updateElement(st.elementId, patch, false);
       }
       return;
     }
@@ -418,13 +425,14 @@ export function PdfPageCanvas({
   const startElementDrag = (
     e: React.PointerEvent,
     el: EditorElement,
-    mode: "move" | "resize"
+    mode: "move" | "resize" | "resize-w" | "resize-h"
   ) => {
     e.stopPropagation();
     if (activeTool !== "select") return;
     setSelectedElementId(el.id);
     if ("x" in el && "y" in el) {
       dragStateRef.current = {
+        targetKind: "element",
         mode,
         elementId: el.id,
         startClientX: e.clientX,
@@ -435,6 +443,27 @@ export function PdfPageCanvas({
         origH: "height" in el ? el.height : 0.05,
       };
     }
+  };
+
+  const startNativeDrag = (
+    e: React.PointerEvent,
+    rep: { id: string; x: number; y: number; width: number; height: number },
+    mode: "move" | "resize" | "resize-w" | "resize-h"
+  ) => {
+    e.stopPropagation();
+    if (activeTool !== "select") return;
+    setSelectedNativeId(rep.id);
+    dragStateRef.current = {
+      targetKind: "native",
+      mode,
+      elementId: rep.id,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      origX: rep.x,
+      origY: rep.y,
+      origW: rep.width,
+      origH: rep.height,
+    };
   };
 
   const sourceExtracted = pageItem.sourcePageNumber
@@ -502,6 +531,11 @@ export function PdfPageCanvas({
             <div
               key={`rep_${rep.id}`}
               data-editor-control="true"
+              onPointerDown={(e) => {
+                if (activeTool === "select") {
+                  startNativeDrag(e, rep, "move");
+                }
+              }}
               onDoubleClick={(e) => {
                 e.stopPropagation();
                 const matchedItem = sourceExtracted?.items.find((it) => it.id === rep.id);
@@ -532,20 +566,27 @@ export function PdfPageCanvas({
               title={
                 activeTool === "edit-native-text"
                   ? "Click to edit"
-                  : "Click to adjust font size in Properties, or double-click to edit text"
+                  : "Drag to move or resize handles; double-click to edit text"
               }
               style={{
                 left: `${rep.x * 100}%`,
                 top: `${rep.y * 100}%`,
-                minWidth: `${Math.max(rep.width, 0.02) * 100}%`,
-                maxWidth: `${Math.max(0.1, 0.96 - rep.x) * 100}%`,
-                width: "max-content",
-                minHeight: `${Math.max(rep.height, 0.018) * 100}%`,
+                ...(rep.customSized
+                  ? {
+                      width: `${rep.width * 100}%`,
+                      height: `${rep.height * 100}%`,
+                    }
+                  : {
+                      minWidth: `${Math.max(rep.width, 0.02) * 100}%`,
+                      maxWidth: `${Math.max(0.1, 0.96 - rep.x) * 100}%`,
+                      width: "max-content",
+                      height: "auto",
+                    }),
                 fontSize: `${Math.max(6, rep.fontSize) * zoom}px`,
                 color: rep.color || "#0f172a",
                 fontWeight: rep.bold ? 700 : 400,
                 fontStyle: rep.italic ? "italic" : "normal",
-                lineHeight: 1.25,
+                lineHeight: 1.15,
                 fontFamily: rep.fontName.toLowerCase().includes("times")
                   ? "Georgia, serif"
                   : rep.fontName.toLowerCase().includes("courier")
@@ -553,7 +594,8 @@ export function PdfPageCanvas({
                     : "Helvetica, Arial, sans-serif",
               }}
               className={cn(
-                "absolute z-10 bg-white px-0.5 whitespace-pre-wrap break-words cursor-pointer",
+                "absolute z-10 bg-white px-0.5 whitespace-pre-wrap break-words",
+                activeTool === "select" ? "cursor-move" : "cursor-pointer",
                 isNativeSelected
                   ? "rounded-xs ring-2 ring-[var(--primary)]"
                   : activeTool === "edit-native-text"
@@ -562,6 +604,9 @@ export function PdfPageCanvas({
               )}
             >
               {rep.newText}
+              {isNativeSelected && activeTool === "select" && (
+                <ResizeHandles onStart={(e, mode) => startNativeDrag(e, rep, mode)} />
+              )}
             </div>
           );
         })}
@@ -727,9 +772,9 @@ export function PdfPageCanvas({
                     nativeDraft.split(/\r?\n/).length,
                     Math.ceil((nativeEditTarget.width * ratio) / maxAvailW)
                   );
-                  const expandedHeight = Math.max(
-                    nativeEditTarget.height * sizeScale,
-                    nativeEditTarget.height * sizeScale * lineCount * 1.25
+                  const tightHeight = Math.max(
+                    0.008,
+                    (nativeFontSize * 1.18 * lineCount) / Math.max(1, baseHeight)
                   );
                   const styleChanged =
                     Math.abs(nativeFontSize - nativeEditTarget.fontSizePt) > 0.1 ||
@@ -744,13 +789,14 @@ export function PdfPageCanvas({
                     x: nativeEditTarget.x,
                     y: nativeEditTarget.y,
                     width: expandedWidth,
-                    height: expandedHeight,
+                    height: tightHeight,
                     fontName: nativeEditTarget.fontName,
                     fontSize: nativeFontSize,
                     color: nativeColor,
                     bold: nativeBold,
                     italic: nativeItalic,
                     styleModified: styleChanged,
+                    customSized: false,
                     nativeSupported: nativeEditTarget.nativeEditable,
                   });
                   setNativeEditTarget(null);
@@ -886,10 +932,7 @@ export function PdfPageCanvas({
               >
                 <img src={el.dataUrl} alt={el.kind} className="h-full w-full object-contain pointer-events-none" />
                 {isSelected && (
-                  <div
-                    onPointerDown={(e) => startElementDrag(e, el, "resize")}
-                    className="absolute -bottom-1.5 -right-1.5 h-3.5 w-3.5 rounded-full border-2 border-white bg-[var(--primary)] cursor-nwse-resize"
-                  />
+                  <ResizeHandles onStart={(e, mode) => startElementDrag(e, el, mode)} />
                 )}
               </div>
             );
@@ -913,7 +956,7 @@ export function PdfPageCanvas({
                   left: `${el.x * 100}%`,
                   top: `${el.y * 100}%`,
                   width: `${el.width * 100}%`,
-                  minHeight: `${el.height * 100}%`,
+                  height: `${el.height * 100}%`,
                   backgroundColor: el.backgroundColor,
                   opacity: el.opacity,
                   color: el.color,
@@ -963,10 +1006,7 @@ export function PdfPageCanvas({
                     >
                       <Edit3 className="h-2.5 w-2.5" />
                     </button>
-                    <div
-                      onPointerDown={(e) => startElementDrag(e, el, "resize")}
-                      className="absolute -bottom-1.5 -right-1.5 h-3.5 w-3.5 rounded-full border-2 border-white bg-[var(--primary)] cursor-nwse-resize"
-                    />
+                    <ResizeHandles onStart={(e, mode) => startElementDrag(e, el, mode)} />
                   </>
                 )}
               </div>
@@ -1015,10 +1055,7 @@ export function PdfPageCanvas({
                 )}
               >
                 {isSelected && (
-                  <div
-                    onPointerDown={(e) => startElementDrag(e, el, "resize")}
-                    className="absolute -bottom-1.5 -right-1.5 h-3.5 w-3.5 rounded-full border-2 border-white bg-[var(--primary)] cursor-nwse-resize"
-                  />
+                  <ResizeHandles onStart={(e, mode) => startElementDrag(e, el, mode)} />
                 )}
               </div>
             );
@@ -1045,5 +1082,31 @@ export function PdfPageCanvas({
         Page {pageNumber}
       </span>
     </div>
+  );
+}
+
+function ResizeHandles({
+  onStart,
+}: {
+  onStart: (e: React.PointerEvent, mode: "resize" | "resize-w" | "resize-h") => void;
+}) {
+  return (
+    <>
+      <div
+        onPointerDown={(e) => onStart(e, "resize-w")}
+        title="Drag to resize width"
+        className="absolute top-1/2 -right-1.5 h-3.5 w-2 -translate-y-1/2 rounded-full border border-white bg-[var(--primary)] cursor-ew-resize"
+      />
+      <div
+        onPointerDown={(e) => onStart(e, "resize-h")}
+        title="Drag to resize height"
+        className="absolute -bottom-1.5 left-1/2 h-2 w-3.5 -translate-x-1/2 rounded-full border border-white bg-[var(--primary)] cursor-ns-resize"
+      />
+      <div
+        onPointerDown={(e) => onStart(e, "resize")}
+        title="Drag to resize width & height"
+        className="absolute -bottom-1.5 -right-1.5 h-3.5 w-3.5 rounded-full border-2 border-white bg-[var(--primary)] cursor-nwse-resize"
+      />
+    </>
   );
 }

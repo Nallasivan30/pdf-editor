@@ -287,9 +287,11 @@ export async function exportEditedPdf(options: ExportPdfOptions): Promise<Export
       const font = await getFont(fontFamily, Boolean(rep.bold), Boolean(rep.italic));
       const fg = hexToRgbNormalized(rep.color || "#0f172a");
 
-      const maxAvailWidth = Math.max(origBox.width, pw - origBox.x - 24);
+      const maxAvailWidth = rep.customSized
+        ? Math.max(12, origBox.width - 4)
+        : Math.max(origBox.width, pw - origBox.x - 24);
       const lines = wrapTextLines(rep.newText, font, fontSize, maxAvailWidth);
-      const lineStep = fontSize * 1.25;
+      const lineStep = fontSize * 1.2;
       const widestLine = lines.reduce((maxW, line) => {
         try {
           return Math.max(maxW, font.widthOfTextAtSize(line, fontSize));
@@ -298,8 +300,12 @@ export async function exportEditedPdf(options: ExportPdfOptions): Promise<Export
         }
       }, 0);
 
-      const coverWidth = Math.min(maxAvailWidth, Math.max(origBox.width, widestLine + 6));
-      const textHeight = Math.max(origBox.height, lines.length * lineStep + 4);
+      const coverWidth = rep.customSized
+        ? origBox.width
+        : Math.min(maxAvailWidth, Math.max(origBox.width, widestLine + 6));
+      const textHeight = rep.customSized
+        ? origBox.height
+        : Math.max(origBox.height, lines.length * lineStep + 4);
       const topY = origBox.y + origBox.height;
       const coverBottomY = Math.max(12, topY - textHeight);
 

@@ -57,7 +57,11 @@ interface EditorState {
   updateElement: (id: string, patch: Partial<EditorElement>, recordHistory?: boolean) => void;
   deleteElement: (id: string) => void;
   upsertNativeReplacement: (item: NativeTextReplacement) => void;
-  updateNativeReplacement: (id: string, patch: Partial<NativeTextReplacement>) => void;
+  updateNativeReplacement: (
+    id: string,
+    patch: Partial<NativeTextReplacement>,
+    recordHistory?: boolean
+  ) => void;
   removeNativeReplacement: (id: string) => void;
   setWatermark: (patch: Partial<WatermarkConfig>) => void;
 
@@ -177,10 +181,11 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       };
     }),
 
-  updateNativeReplacement: (id, patch) =>
+  updateNativeReplacement: (id, patch, recordHistory = true) =>
     set((state) => ({
-      past: [...state.past.slice(-39), snapshotOf(state)],
-      future: [],
+      ...(recordHistory
+        ? { past: [...state.past.slice(-39), snapshotOf(state)], future: [] }
+        : {}),
       nativeReplacements: state.nativeReplacements.map((r) =>
         r.id === id ? { ...r, ...patch, styleModified: true } : r
       ),
