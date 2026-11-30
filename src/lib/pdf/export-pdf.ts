@@ -247,13 +247,24 @@ export async function exportEditedPdf(options: ExportPdfOptions): Promise<Export
   let nativeAppliedCount = 0;
   let nativeFallbackCount = 0;
 
-  // Apply Mode A native text replacements per page, falling back to overlay boxes if needed
+  // Apply Mode A native text replacements per page, falling back to auto-sized overlay boxes when needed
   for (let i = 0; i < outDoc.getPageCount(); i++) {
     const pageNum = i + 1;
     const pageReps = nativeReplacements.filter((r) => r.pageNumber === pageNum);
     if (pageReps.length === 0) continue;
 
-    const { appliedIds, fallbackIds } = applyNativeTextReplacementsOnPage(outDoc, i, pageReps);
+    // Only attempt raw content-stream literal replacement for single-line, unstyled edits that don't expand substantially
+    const streamCandidates = pageReps.filter(
+      (r) =>
+        r.nativeSupported &&
+        !r.styleModified &&
+        !r.newText.includes("\n") &&
+        r.newText.length <= Math.max(r.originalText.length * 1.15, r.originalText.length + 4)
+    );
+    const { appliedIds } = applyNativeTextReplacementsOnPage(outDoc, i, streamCandidates);
+    const appliedSet = new Set(appliedIds);
+    const fallbackIds = pageReps.filter((r) => !appliedSet.has(r.id)).map((r) => r.id);
+
     nativeAppliedCount += appliedIds.length;
     nativeFallbackCount += fallbackIds.length;
 
@@ -262,25 +273,54 @@ export async function exportEditedPdf(options: ExportPdfOptions): Promise<Export
       if (!rep) continue;
       const outPage = outDoc.getPage(i);
       const { width: pw, height: ph } = outPage.getSize();
-      const box = normalizedRectToPdfPoints(
+      const origBox = normalizedRectToPdfPoints(
         { x: rep.x, y: rep.y, width: rep.width, height: rep.height },
         pw,
         ph
       );
+      const fontSize = Math.max(6, rep.fontSize);
+      const fontFamily: FontFamilyOption = rep.fontName.toLowerCase().includes("times")
+        ? "TimesRoman"
+        : rep.fontName.toLowerCase().includes("courier")
+          ? "Courier"
+          : "Helvetica";
+      const font = await getFont(fontFamily, Boolean(rep.bold), Boolean(rep.italic));
+      const fg = hexToRgbNormalized(rep.color || "#0f172a");
+
+      const maxAvailWidth = Math.max(origBox.width, pw - origBox.x - 24);
+      const lines = wrapTextLines(rep.newText, font, fontSize, maxAvailWidth);
+      const lineStep = fontSize * 1.25;
+      const widestLine = lines.reduce((maxW, line) => {
+        try {
+          return Math.max(maxW, font.widthOfTextAtSize(line, fontSize));
+        } catch {
+          return Math.max(maxW, line.length * fontSize * 0.55);
+        }
+      }, 0);
+
+      const coverWidth = Math.min(maxAvailWidth, Math.max(origBox.width, widestLine + 6));
+      const textHeight = Math.max(origBox.height, lines.length * lineStep + 4);
+      const topY = origBox.y + origBox.height;
+      const coverBottomY = Math.max(12, topY - textHeight);
+
       outPage.drawRectangle({
-        x: box.x,
-        y: box.y,
-        width: box.width,
-        height: box.height,
+        x: origBox.x,
+        y: coverBottomY,
+        width: coverWidth,
+        height: topY - coverBottomY,
         color: rgb(1, 1, 1),
       });
-      const font = await getFont("Helvetica", false, false);
-      outPage.drawText(sanitizeWinAnsiText(rep.newText), {
-        x: box.x + 1,
-        y: box.y + Math.max(2, box.height * 0.2),
-        size: Math.max(7, rep.fontSize),
-        font,
-        color: rgb(0.06, 0.09, 0.16),
+
+      lines.forEach((line, lineIdx) => {
+        const lineY = topY - fontSize - lineIdx * lineStep;
+        if (lineY < 10) return;
+        outPage.drawText(line, {
+          x: origBox.x + 1,
+          y: lineY,
+          size: fontSize,
+          font,
+          color: rgb(fg.r, fg.g, fg.b),
+        });
       });
     }
   }

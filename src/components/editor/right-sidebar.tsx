@@ -24,9 +24,13 @@ import { cn } from "@/lib/utils";
 
 export function RightSidebar() {
   const selectedElementId = useEditorStore((s) => s.selectedElementId);
+  const selectedNativeId = useEditorStore((s) => s.selectedNativeId);
   const elements = useEditorStore((s) => s.elements);
+  const nativeReplacements = useEditorStore((s) => s.nativeReplacements);
   const updateElement = useEditorStore((s) => s.updateElement);
   const deleteElement = useEditorStore((s) => s.deleteElement);
+  const updateNativeReplacement = useEditorStore((s) => s.updateNativeReplacement);
+  const removeNativeReplacement = useEditorStore((s) => s.removeNativeReplacement);
   const toolDefaults = useEditorStore((s) => s.toolDefaults);
   const updateToolDefaults = useEditorStore((s) => s.updateToolDefaults);
 
@@ -39,6 +43,7 @@ export function RightSidebar() {
   const updateFormField = useDocumentStore((s) => s.updateFormField);
 
   const selectedElement = elements.find((el) => el.id === selectedElementId) ?? null;
+  const selectedNative = nativeReplacements.find((r) => r.id === selectedNativeId) ?? null;
   const currentPageMeta = pages[currentPage - 1];
   const formEntries = Object.values(formFields);
 
@@ -46,7 +51,7 @@ export function RightSidebar() {
     <aside className="flex h-full w-72 shrink-0 flex-col overflow-y-auto border-l border-[var(--border)] bg-[var(--surface)] p-3.5 text-xs">
       <div className="mb-3 flex items-center justify-between border-b border-[var(--border)] pb-2.5">
         <span className="font-semibold">Properties</span>
-        {selectedElement && (
+        {selectedElement ? (
           <Button
             variant="ghost"
             size="sm"
@@ -56,11 +61,145 @@ export function RightSidebar() {
             <Trash2 className="h-3.5 w-3.5" />
             Delete
           </Button>
-        )}
+        ) : selectedNative ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => removeNativeReplacement(selectedNative.id)}
+            className="text-red-500 hover:text-red-600"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            Revert
+          </Button>
+        ) : null}
       </div>
 
-      {/* Text element formatting */}
-      {selectedElement &&
+      {/* Mode A edited text properties */}
+      {selectedNative ? (
+        <div className="space-y-3">
+          <Badge variant="accent">Edited Text Properties</Badge>
+          <div>
+            <label className="mb-1 block text-[11px] text-[var(--muted-foreground)]">Content</label>
+            <Textarea
+              value={selectedNative.newText}
+              onChange={(e) => updateNativeReplacement(selectedNative.id, { newText: e.target.value })}
+              className="min-h-[76px] text-xs"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="mb-1 block text-[11px] text-[var(--muted-foreground)]">Font Family</label>
+              <Select
+                value={
+                  selectedNative.fontName.toLowerCase().includes("times")
+                    ? "TimesRoman"
+                    : selectedNative.fontName.toLowerCase().includes("courier")
+                      ? "Courier"
+                      : "Helvetica"
+                }
+                onChange={(e) => updateNativeReplacement(selectedNative.id, { fontName: e.target.value })}
+                className="h-8 text-xs"
+              >
+                <option value="Helvetica">Helvetica</option>
+                <option value="TimesRoman">Times Roman</option>
+                <option value="Courier">Courier</option>
+              </Select>
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] text-[var(--muted-foreground)]">
+                Size (pt)
+              </label>
+              <div className="flex items-center gap-1">
+                <Button
+                  size="icon"
+                  variant="outline"
+                  onClick={() =>
+                    updateNativeReplacement(selectedNative.id, {
+                      fontSize: Math.max(6, Math.round((selectedNative.fontSize - 1) * 10) / 10),
+                    })
+                  }
+                  aria-label="Decrease font size"
+                >
+                  -
+                </Button>
+                <Input
+                  type="number"
+                  min={6}
+                  max={72}
+                  step={0.5}
+                  value={selectedNative.fontSize}
+                  onChange={(e) =>
+                    updateNativeReplacement(selectedNative.id, {
+                      fontSize: Math.max(6, Math.min(72, Number(e.target.value) || 12)),
+                    })
+                  }
+                  className="h-8 text-center text-xs"
+                />
+                <Button
+                  size="icon"
+                  variant="outline"
+                  onClick={() =>
+                    updateNativeReplacement(selectedNative.id, {
+                      fontSize: Math.min(72, Math.round((selectedNative.fontSize + 1) * 10) / 10),
+                    })
+                  }
+                  aria-label="Increase font size"
+                >
+                  +
+                </Button>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-[11px] text-[var(--muted-foreground)]">
+              Quick Size Slider ({selectedNative.fontSize} pt)
+            </label>
+            <input
+              type="range"
+              min={6}
+              max={48}
+              step={0.5}
+              value={selectedNative.fontSize}
+              onChange={(e) =>
+                updateNativeReplacement(selectedNative.id, { fontSize: Number(e.target.value) })
+              }
+              className="w-full"
+            />
+          </div>
+
+          <div className="flex items-center gap-2">
+            <Button
+              size="icon"
+              variant={selectedNative.bold ? "primary" : "outline"}
+              onClick={() =>
+                updateNativeReplacement(selectedNative.id, { bold: !selectedNative.bold })
+              }
+              aria-label="Bold"
+            >
+              <Bold className="h-3.5 w-3.5" />
+            </Button>
+            <Button
+              size="icon"
+              variant={selectedNative.italic ? "primary" : "outline"}
+              onClick={() =>
+                updateNativeReplacement(selectedNative.id, { italic: !selectedNative.italic })
+              }
+              aria-label="Italic"
+            >
+              <Italic className="h-3.5 w-3.5" />
+            </Button>
+            <input
+              type="color"
+              value={selectedNative.color || "#0f172a"}
+              onChange={(e) => updateNativeReplacement(selectedNative.id, { color: e.target.value })}
+              aria-label="Text color"
+              className="h-8 flex-1 cursor-pointer rounded border border-[var(--border)] p-0.5"
+            />
+          </div>
+        </div>
+      ) : selectedElement &&
       (selectedElement.kind === "text" ||
         selectedElement.kind === "overlay-text" ||
         selectedElement.kind === "ocr-text") ? (
@@ -293,14 +432,32 @@ function TextPropertiesForm({
         </div>
         <div>
           <label className="mb-1 block text-[11px] text-[var(--muted-foreground)]">Size (pt)</label>
-          <Input
-            type="number"
-            min={6}
-            max={96}
-            value={element.fontSize}
-            onChange={(e) => onChange({ fontSize: Number(e.target.value) || 12 })}
-            className="h-8 text-xs"
-          />
+          <div className="flex items-center gap-1">
+            <Button
+              size="icon"
+              variant="outline"
+              onClick={() => onChange({ fontSize: Math.max(6, element.fontSize - 1) })}
+              aria-label="Decrease font size"
+            >
+              -
+            </Button>
+            <Input
+              type="number"
+              min={6}
+              max={96}
+              value={element.fontSize}
+              onChange={(e) => onChange({ fontSize: Number(e.target.value) || 12 })}
+              className="h-8 text-center text-xs"
+            />
+            <Button
+              size="icon"
+              variant="outline"
+              onClick={() => onChange({ fontSize: Math.min(96, element.fontSize + 1) })}
+              aria-label="Increase font size"
+            >
+              +
+            </Button>
+          </div>
         </div>
       </div>
 

@@ -104,6 +104,19 @@ describe("Real PDF processing & export verification", () => {
           fontSize: 16,
           nativeSupported: true,
         },
+        {
+          id: "nat2",
+          pageNumber: 2,
+          originalText: "Page Two Summary — Unicode café",
+          newText: "Expanded Replacement Text That Grows Width And Wraps Across Lines Cleanly Without Clipping",
+          x: 0.08,
+          y: 0.08,
+          width: 0.2,
+          height: 0.04,
+          fontName: "Helvetica",
+          fontSize: 14,
+          nativeSupported: true,
+        },
       ],
       watermark: {
         enabled: true,
@@ -124,6 +137,7 @@ describe("Real PDF processing & export verification", () => {
     expect(reExtracted).toHaveLength(3);
     expect(reExtracted[0]!.text).toContain("Invoice Total: $250");
     expect(reExtracted[1]!.text).toContain("Approved Overlay");
+    expect(reExtracted[1]!.text).toContain("Expanded Replacement Text");
   });
 
   it("detects scanned image-only PDFs cleanly", async () => {

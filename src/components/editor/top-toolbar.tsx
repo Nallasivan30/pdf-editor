@@ -181,6 +181,17 @@ export function TopToolbar({
         </Button>
 
         <Button
+          variant="outline"
+          size="sm"
+          onClick={onSaveCopy}
+          disabled={!doc || exporting}
+          title="Save changes to server"
+        >
+          <FileCheck2 className="h-4 w-4" />
+          <span className="hidden sm:inline">Save</span>
+        </Button>
+
+        <Button
           size="sm"
           onClick={() => onDownload("all")}
           disabled={!doc || exporting}

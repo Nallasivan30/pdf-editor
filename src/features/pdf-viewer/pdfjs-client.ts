@@ -140,6 +140,8 @@ export async function extractPageTextContent(
       viewport.height
     );
     const fontScale = Math.hypot(item.transform[0] ?? 0, item.transform[1] ?? 0) || 12;
+    const visualPt = item.height > 0 ? Math.min(fontScale, item.height * 1.1) : fontScale;
+    const clampedFontPt = Math.max(6, Math.min(72, Math.round(visualPt * 10) / 10));
     const fontLabel = styles[item.fontName]?.fontFamily || item.fontName || "Helvetica";
     const { nativeEditable, reason } = classifyTextEditability(item.str, fontLabel);
 
@@ -152,7 +154,7 @@ export async function extractPageTextContent(
       width: rect.width,
       height: rect.height,
       fontName: fontLabel,
-      fontSizePt: Math.round(fontScale * 10) / 10,
+      fontSizePt: clampedFontPt,
       dir: item.dir === "rtl" ? "rtl" : item.dir === "ttb" ? "ttb" : "ltr",
       nativeEditable,
       editabilityReason: reason,

@@ -110,6 +110,9 @@ export function EditorWorkspace({ initialDocId }: { initialDocId?: string }) {
   const setActiveTool = useEditorStore((s) => s.setActiveTool);
   const selectedElementId = useEditorStore((s) => s.selectedElementId);
   const setSelectedElementId = useEditorStore((s) => s.setSelectedElementId);
+  const selectedNativeId = useEditorStore((s) => s.selectedNativeId);
+  const setSelectedNativeId = useEditorStore((s) => s.setSelectedNativeId);
+  const removeNativeReplacement = useEditorStore((s) => s.removeNativeReplacement);
   const elements = useEditorStore((s) => s.elements);
   const nativeReplacements = useEditorStore((s) => s.nativeReplacements);
   const watermark = useEditorStore((s) => s.watermark);
@@ -118,6 +121,7 @@ export function EditorWorkspace({ initialDocId }: { initialDocId?: string }) {
   const deleteElement = useEditorStore((s) => s.deleteElement);
   const undo = useEditorStore((s) => s.undo);
   const redo = useEditorStore((s) => s.redo);
+  const resetEditorElements = useEditorStore((s) => s.resetEditorElements);
   const setSaveStatus = useEditorStore((s) => s.setSaveStatus);
 
   const [pdfProxy, setPdfProxy] = React.useState<PDFDocumentProxy | null>(null);
@@ -274,8 +278,12 @@ export function EditorWorkspace({ initialDocId }: { initialDocId?: string }) {
       if ((e.key === "Delete" || e.key === "Backspace") && selectedElementId) {
         e.preventDefault();
         deleteElement(selectedElementId);
+      } else if ((e.key === "Delete" || e.key === "Backspace") && selectedNativeId) {
+        e.preventDefault();
+        removeNativeReplacement(selectedNativeId);
       } else if (e.key === "Escape") {
         setSelectedElementId(null);
+        setSelectedNativeId(null);
         setActiveTool("select");
       } else if (e.key === "ArrowRight") {
         setCurrentPage(currentPage + 1);
@@ -295,8 +303,11 @@ export function EditorWorkspace({ initialDocId }: { initialDocId?: string }) {
     redo,
     setSidebarTab,
     selectedElementId,
+    selectedNativeId,
     deleteElement,
+    removeNativeReplacement,
     setSelectedElementId,
+    setSelectedNativeId,
     setActiveTool,
     currentPage,
     setCurrentPage,
@@ -440,14 +451,34 @@ export function EditorWorkspace({ initialDocId }: { initialDocId?: string }) {
         form.append(
           "file",
           new Blob([new Uint8Array(finalBytes)], { type: "application/pdf" }),
-          `edited-${doc.fileName}`
+          doc.fileName
         );
         form.append("parentDocumentId", doc.id);
         const saveRes = await fetch("/api/pdf/upload", { method: "POST", body: form });
         if (!saveRes.ok) throw new Error("Failed to save copy on server");
+
+        // Reload the editor with the newly saved PDF bytes so normal view immediately renders the baked PDF
+        const { PDFDocument } = await import("@cantoo/pdf-lib");
+        const parsed = await PDFDocument.load(finalBytes, { ignoreEncryption: true });
+        const newDims = parsed.getPages().map((p) => {
+          const { width, height } = p.getSize();
+          return { widthPt: width, heightPt: height };
+        });
+        resetEditorElements();
+        loadDocument(
+          {
+            id: doc.id,
+            fileName: doc.fileName,
+            fileSize: finalBytes.byteLength,
+            pageCount: newDims.length,
+            isEncrypted: doc.isEncrypted,
+            bytes: finalBytes,
+          },
+          newDims
+        );
         setSaveStatus("saved");
         pushToast({
-          title: "Saved new document copy",
+          title: "Saved changes to server",
           description: `Verified ${result.verifiedPageCount} page(s) (${formatBytes(finalBytes.byteLength)})`,
           variant: "success",
         });

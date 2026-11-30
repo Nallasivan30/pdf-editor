@@ -42,6 +42,10 @@ export function PdfPageCanvas({
   const [editingTextId, setEditingTextId] = React.useState<string | null>(null);
   const [nativeEditTarget, setNativeEditTarget] = React.useState<ExtractedTextItem | null>(null);
   const [nativeDraft, setNativeDraft] = React.useState("");
+  const [nativeFontSize, setNativeFontSize] = React.useState(12);
+  const [nativeColor, setNativeColor] = React.useState("#0f172a");
+  const [nativeBold, setNativeBold] = React.useState(false);
+  const [nativeItalic, setNativeItalic] = React.useState(false);
 
   // Drawing / Dragging transient states
   const [drawBox, setDrawBox] = React.useState<{
@@ -66,6 +70,8 @@ export function PdfPageCanvas({
   const setActiveTool = useEditorStore((s) => s.setActiveTool);
   const selectedElementId = useEditorStore((s) => s.selectedElementId);
   const setSelectedElementId = useEditorStore((s) => s.setSelectedElementId);
+  const selectedNativeId = useEditorStore((s) => s.selectedNativeId);
+  const setSelectedNativeId = useEditorStore((s) => s.setSelectedNativeId);
   const allElements = useEditorStore((s) => s.elements);
   const addElement = useEditorStore((s) => s.addElement);
   const updateElement = useEditorStore((s) => s.updateElement);
@@ -87,6 +93,11 @@ export function PdfPageCanvas({
   const pageMatches = React.useMemo(
     () => searchMatches.filter((m) => m.pageNumber === pageNumber),
     [searchMatches, pageNumber]
+  );
+
+  const pageNativeReplacements = React.useMemo(
+    () => nativeReplacements.filter((r) => r.pageNumber === pageNumber),
+    [nativeReplacements, pageNumber]
   );
 
   // Account for 90/270 rotation swapping width & height
@@ -221,6 +232,7 @@ export function PdfPageCanvas({
 
     if (activeTool === "select") {
       setSelectedElementId(null);
+      setSelectedNativeId(null);
       return;
     }
     if (activeTool === "hand" || activeTool === "edit-native-text") {
@@ -483,10 +495,82 @@ export function PdfPageCanvas({
           ))
         )}
 
+        {/* Mode A / Edited Native Text Visible in ALL Modes (including normal Select view) */}
+        {pageNativeReplacements.map((rep) => {
+          const isNativeSelected = selectedNativeId === rep.id;
+          return (
+            <div
+              key={`rep_${rep.id}`}
+              data-editor-control="true"
+              onDoubleClick={(e) => {
+                e.stopPropagation();
+                const matchedItem = sourceExtracted?.items.find((it) => it.id === rep.id);
+                if (matchedItem) {
+                  setNativeEditTarget(matchedItem);
+                  setNativeDraft(rep.newText);
+                  setNativeFontSize(rep.fontSize);
+                  setNativeColor(rep.color || "#0f172a");
+                  setNativeBold(Boolean(rep.bold));
+                  setNativeItalic(Boolean(rep.italic));
+                }
+              }}
+              onClick={(e) => {
+                e.stopPropagation();
+                setSelectedNativeId(rep.id);
+                if (activeTool === "edit-native-text") {
+                  const matchedItem = sourceExtracted?.items.find((it) => it.id === rep.id);
+                  if (matchedItem) {
+                    setNativeEditTarget(matchedItem);
+                    setNativeDraft(rep.newText);
+                    setNativeFontSize(rep.fontSize);
+                    setNativeColor(rep.color || "#0f172a");
+                    setNativeBold(Boolean(rep.bold));
+                    setNativeItalic(Boolean(rep.italic));
+                  }
+                }
+              }}
+              title={
+                activeTool === "edit-native-text"
+                  ? "Click to edit"
+                  : "Click to adjust font size in Properties, or double-click to edit text"
+              }
+              style={{
+                left: `${rep.x * 100}%`,
+                top: `${rep.y * 100}%`,
+                minWidth: `${Math.max(rep.width, 0.02) * 100}%`,
+                maxWidth: `${Math.max(0.1, 0.96 - rep.x) * 100}%`,
+                width: "max-content",
+                minHeight: `${Math.max(rep.height, 0.018) * 100}%`,
+                fontSize: `${Math.max(6, rep.fontSize) * zoom}px`,
+                color: rep.color || "#0f172a",
+                fontWeight: rep.bold ? 700 : 400,
+                fontStyle: rep.italic ? "italic" : "normal",
+                lineHeight: 1.25,
+                fontFamily: rep.fontName.toLowerCase().includes("times")
+                  ? "Georgia, serif"
+                  : rep.fontName.toLowerCase().includes("courier")
+                    ? "monospace"
+                    : "Helvetica, Arial, sans-serif",
+              }}
+              className={cn(
+                "absolute z-10 bg-white px-0.5 whitespace-pre-wrap break-words cursor-pointer",
+                isNativeSelected
+                  ? "rounded-xs ring-2 ring-[var(--primary)]"
+                  : activeTool === "edit-native-text"
+                    ? "rounded-xs ring-1 ring-blue-600"
+                    : "hover:ring-1 hover:ring-blue-400/70"
+              )}
+            >
+              {rep.newText}
+            </div>
+          );
+        })}
+
         {/* Mode A: Native Text Stream Inspector Layer */}
         {activeTool === "edit-native-text" &&
           sourceExtracted?.items.map((item) => {
-            const existingRep = nativeReplacements.find((r) => r.id === item.id);
+            const existingRep = pageNativeReplacements.find((r) => r.id === item.id);
+            if (existingRep) return null;
             return (
               <button
                 key={item.id}
@@ -496,7 +580,11 @@ export function PdfPageCanvas({
                 onClick={(e) => {
                   e.stopPropagation();
                   setNativeEditTarget(item);
-                  setNativeDraft(existingRep?.newText ?? item.str);
+                  setNativeDraft(item.str);
+                  setNativeFontSize(item.fontSizePt);
+                  setNativeColor("#0f172a");
+                  setNativeBold(false);
+                  setNativeItalic(false);
                 }}
                 style={{
                   left: `${item.x * 100}%`,
@@ -506,15 +594,11 @@ export function PdfPageCanvas({
                 }}
                 className={cn(
                   "absolute rounded-xs border text-left transition-colors cursor-pointer",
-                  existingRep
-                    ? "border-blue-600 bg-white/95 text-[11px] font-medium text-slate-900 px-0.5"
-                    : item.nativeEditable
-                      ? "border-emerald-500/70 bg-emerald-500/10 hover:bg-emerald-500/20"
-                      : "border-amber-500/80 bg-amber-500/15 hover:bg-amber-500/25"
+                  item.nativeEditable
+                    ? "border-emerald-500/70 bg-emerald-500/10 hover:bg-emerald-500/20"
+                    : "border-amber-500/80 bg-amber-500/15 hover:bg-amber-500/25"
                 )}
-              >
-                {existingRep ? existingRep.newText : null}
-              </button>
+              />
             );
           })}
 
@@ -522,10 +606,10 @@ export function PdfPageCanvas({
         {nativeEditTarget && (
           <div
             data-editor-control="true"
-            className="absolute z-30 w-72 rounded-xl border border-[var(--border)] bg-[var(--surface-elevated)] p-3 text-xs shadow-xl"
+            className="absolute z-30 w-80 rounded-xl border border-[var(--border)] bg-[var(--surface-elevated)] p-3 text-xs shadow-xl"
             style={{
-              left: `${Math.min(60, nativeEditTarget.x * 100)}%`,
-              top: `${Math.min(75, (nativeEditTarget.y + nativeEditTarget.height) * 100 + 1)}%`,
+              left: `${Math.min(55, nativeEditTarget.x * 100)}%`,
+              top: `${Math.min(68, (nativeEditTarget.y + nativeEditTarget.height) * 100 + 1)}%`,
             }}
           >
             <div className="mb-1.5 flex items-center justify-between gap-2">
@@ -546,13 +630,78 @@ export function PdfPageCanvas({
             <p className="mb-2 text-[10px] text-[var(--muted-foreground)]">
               {nativeEditTarget.editabilityReason}
             </p>
-            <input
-              type="text"
+            <textarea
+              rows={3}
               value={nativeDraft}
               onChange={(e) => setNativeDraft(e.target.value)}
-              className="mb-2 h-8 w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-2 text-xs"
+              className="mb-2 w-full resize-y rounded-lg border border-[var(--border)] bg-[var(--background)] p-2 text-xs"
               autoFocus
             />
+
+            {/* Quick Typography Controls (Size, Bold, Italic, Color) */}
+            <div className="mb-2.5 flex flex-wrap items-center gap-1.5">
+              <span className="text-[10px] text-[var(--muted-foreground)]">Size (pt):</span>
+              <button
+                type="button"
+                onClick={() => setNativeFontSize((s) => Math.max(6, Math.round((s - 1) * 10) / 10))}
+                className="h-7 w-7 rounded-md border border-[var(--border)] hover:bg-[var(--muted)] cursor-pointer"
+                aria-label="Decrease text size"
+              >
+                -
+              </button>
+              <input
+                type="number"
+                min={6}
+                max={72}
+                step={0.5}
+                value={nativeFontSize}
+                onChange={(e) => setNativeFontSize(Math.max(6, Math.min(72, Number(e.target.value) || 12)))}
+                className="h-7 w-14 rounded-md border border-[var(--border)] bg-[var(--background)] text-center text-xs tabular-nums"
+                aria-label="Font size in points"
+              />
+              <button
+                type="button"
+                onClick={() => setNativeFontSize((s) => Math.min(72, Math.round((s + 1) * 10) / 10))}
+                className="h-7 w-7 rounded-md border border-[var(--border)] hover:bg-[var(--muted)] cursor-pointer"
+                aria-label="Increase text size"
+              >
+                +
+              </button>
+              <button
+                type="button"
+                onClick={() => setNativeBold((b) => !b)}
+                className={cn(
+                  "h-7 w-7 rounded-md border font-bold cursor-pointer",
+                  nativeBold
+                    ? "border-[var(--primary)] bg-[var(--primary)] text-white"
+                    : "border-[var(--border)] hover:bg-[var(--muted)]"
+                )}
+                aria-label="Bold"
+              >
+                B
+              </button>
+              <button
+                type="button"
+                onClick={() => setNativeItalic((it) => !it)}
+                className={cn(
+                  "h-7 w-7 rounded-md border italic cursor-pointer",
+                  nativeItalic
+                    ? "border-[var(--primary)] bg-[var(--primary)] text-white"
+                    : "border-[var(--border)] hover:bg-[var(--muted)]"
+                )}
+                aria-label="Italic"
+              >
+                I
+              </button>
+              <input
+                type="color"
+                value={nativeColor}
+                onChange={(e) => setNativeColor(e.target.value)}
+                aria-label="Text color"
+                className="h-7 w-8 cursor-pointer rounded border border-[var(--border)] bg-transparent p-0.5"
+              />
+            </div>
+
             <div className="flex justify-end gap-1.5">
               <button
                 type="button"
@@ -565,6 +714,28 @@ export function PdfPageCanvas({
               <button
                 type="button"
                 onClick={() => {
+                  const maxAvailW = Math.max(0.1, 0.96 - nativeEditTarget.x);
+                  const sizeScale = nativeFontSize / Math.max(1, nativeEditTarget.fontSizePt);
+                  const ratio =
+                    (Math.max(1, nativeDraft.length) / Math.max(1, nativeEditTarget.str.length)) *
+                    sizeScale;
+                  const expandedWidth = Math.min(
+                    maxAvailW,
+                    Math.max(nativeEditTarget.width, nativeEditTarget.width * ratio + 0.02)
+                  );
+                  const lineCount = Math.max(
+                    nativeDraft.split(/\r?\n/).length,
+                    Math.ceil((nativeEditTarget.width * ratio) / maxAvailW)
+                  );
+                  const expandedHeight = Math.max(
+                    nativeEditTarget.height * sizeScale,
+                    nativeEditTarget.height * sizeScale * lineCount * 1.25
+                  );
+                  const styleChanged =
+                    Math.abs(nativeFontSize - nativeEditTarget.fontSizePt) > 0.1 ||
+                    nativeColor !== "#0f172a" ||
+                    nativeBold ||
+                    nativeItalic;
                   upsertNativeReplacement({
                     id: nativeEditTarget.id,
                     pageNumber,
@@ -572,10 +743,14 @@ export function PdfPageCanvas({
                     newText: nativeDraft,
                     x: nativeEditTarget.x,
                     y: nativeEditTarget.y,
-                    width: nativeEditTarget.width,
-                    height: nativeEditTarget.height,
+                    width: expandedWidth,
+                    height: expandedHeight,
                     fontName: nativeEditTarget.fontName,
-                    fontSize: nativeEditTarget.fontSizePt,
+                    fontSize: nativeFontSize,
+                    color: nativeColor,
+                    bold: nativeBold,
+                    italic: nativeItalic,
+                    styleModified: styleChanged,
                     nativeSupported: nativeEditTarget.nativeEditable,
                   });
                   setNativeEditTarget(null);

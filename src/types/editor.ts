@@ -77,6 +77,10 @@ export interface NativeTextReplacement {
   height: number;
   fontName: string;
   fontSize: number;
+  color?: string;
+  bold?: boolean;
+  italic?: boolean;
+  styleModified?: boolean;
   /** True if the PDF content stream supports direct WinAnsi token replacement */
   nativeSupported: boolean;
   fallbackOverlayId?: string;

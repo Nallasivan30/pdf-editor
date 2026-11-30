@@ -37,6 +37,7 @@ export interface ToolDefaults {
 interface EditorState {
   activeTool: EditorToolId;
   selectedElementId: string | null;
+  selectedNativeId: string | null;
   elements: EditorElement[];
   nativeReplacements: NativeTextReplacement[];
   watermark: WatermarkConfig;
@@ -49,12 +50,14 @@ interface EditorState {
 
   setActiveTool: (tool: EditorToolId) => void;
   setSelectedElementId: (id: string | null) => void;
+  setSelectedNativeId: (id: string | null) => void;
   updateToolDefaults: (patch: Partial<ToolDefaults>) => void;
 
   addElement: (element: EditorElement) => void;
   updateElement: (id: string, patch: Partial<EditorElement>, recordHistory?: boolean) => void;
   deleteElement: (id: string) => void;
   upsertNativeReplacement: (item: NativeTextReplacement) => void;
+  updateNativeReplacement: (id: string, patch: Partial<NativeTextReplacement>) => void;
   removeNativeReplacement: (id: string) => void;
   setWatermark: (patch: Partial<WatermarkConfig>) => void;
 
@@ -112,6 +115,7 @@ function snapshotOf(state: EditorState): HistorySnapshot {
 export const useEditorStore = create<EditorState>((set, get) => ({
   activeTool: "select",
   selectedElementId: null,
+  selectedNativeId: null,
   elements: [],
   nativeReplacements: [],
   watermark: DEFAULT_WATERMARK,
@@ -122,7 +126,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   future: [],
 
   setActiveTool: (activeTool) => set({ activeTool }),
-  setSelectedElementId: (selectedElementId) => set({ selectedElementId }),
+  setSelectedElementId: (selectedElementId) =>
+    set({ selectedElementId, selectedNativeId: selectedElementId ? null : get().selectedNativeId }),
+  setSelectedNativeId: (selectedNativeId) =>
+    set({ selectedNativeId, ...(selectedNativeId ? { selectedElementId: null } : {}) }),
   updateToolDefaults: (patch) =>
     set((state) => ({ toolDefaults: { ...state.toolDefaults, ...patch } })),
 
@@ -164,15 +171,28 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         nativeReplacements: exists
           ? state.nativeReplacements.map((r) => (r.id === item.id ? item : r))
           : [...state.nativeReplacements, item],
+        selectedNativeId: item.id,
+        selectedElementId: null,
         saveStatus: "unsaved",
       };
     }),
+
+  updateNativeReplacement: (id, patch) =>
+    set((state) => ({
+      past: [...state.past.slice(-39), snapshotOf(state)],
+      future: [],
+      nativeReplacements: state.nativeReplacements.map((r) =>
+        r.id === id ? { ...r, ...patch, styleModified: true } : r
+      ),
+      saveStatus: "unsaved",
+    })),
 
   removeNativeReplacement: (id) =>
     set((state) => ({
       past: [...state.past.slice(-39), snapshotOf(state)],
       future: [],
       nativeReplacements: state.nativeReplacements.filter((r) => r.id !== id),
+      selectedNativeId: state.selectedNativeId === id ? null : state.selectedNativeId,
       saveStatus: "unsaved",
     })),
 
