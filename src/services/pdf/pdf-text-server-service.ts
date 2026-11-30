@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import type { TextItem } from "pdfjs-dist/types/src/display/api";
 
 export interface ServerExtractedLine {
@@ -18,9 +19,15 @@ export interface ServerExtractedPage {
 export async function extractServerPdfText(bytes: Uint8Array): Promise<ServerExtractedPage[]> {
   // Import legacy build for Node.js runtime without browser DOM requirements
   const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const standardFontDataUrl = resolve("node_modules/pdfjs-dist/standard_fonts") + "/";
+  const cMapUrl = resolve("node_modules/pdfjs-dist/cmaps") + "/";
+
   const doc = await pdfjs.getDocument({
     data: new Uint8Array(bytes),
     useWorkerFetch: false,
+    standardFontDataUrl,
+    cMapUrl,
+    cMapPacked: true,
   }).promise;
 
   const pages: ServerExtractedPage[] = [];

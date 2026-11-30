@@ -9,5 +9,6 @@ test-results/
 .env.local
 storage/
 public/pdf.worker.min.mjs
+public/pdfjs/
 *.tsbuildinfo
 next-env.d.ts

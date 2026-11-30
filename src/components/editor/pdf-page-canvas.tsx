@@ -38,6 +38,7 @@ export function PdfPageCanvas({
   const textLayerRef = React.useRef<HTMLDivElement>(null);
 
   const [isVisible, setIsVisible] = React.useState(false);
+  const [renderError, setRenderError] = React.useState<string | null>(null);
   const [editingTextId, setEditingTextId] = React.useState<string | null>(null);
   const [nativeEditTarget, setNativeEditTarget] = React.useState<ExtractedTextItem | null>(null);
   const [nativeDraft, setNativeDraft] = React.useState("");
@@ -73,10 +74,10 @@ export function PdfPageCanvas({
   const nativeReplacements = useEditorStore((s) => s.nativeReplacements);
   const watermark = useEditorStore((s) => s.watermark);
 
-  const extractedPages = useDocumentStore((s) => s.extractedPages);
   const setExtractedPage = useDocumentStore((s) => s.setExtractedPage);
   const searchMatches = useDocumentStore((s) => s.searchMatches);
   const currentPage = useDocumentStore((s) => s.currentPage);
+  const extractedPages = useDocumentStore((s) => s.extractedPages);
 
   const pageElements = React.useMemo(
     () => allElements.filter((el) => el.pageNumber === pageNumber),
@@ -139,9 +140,13 @@ export function PdfPageCanvas({
 
         const ctx = canvas.getContext("2d");
         if (!ctx) return;
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-        renderTask = page.render({ canvasContext: ctx, viewport, canvas });
+        renderTask = page.render({
+          canvasContext: ctx,
+          viewport,
+          canvas,
+          ...(dpr !== 1 ? { transform: [dpr, 0, 0, dpr, 0, 0] } : {}),
+        });
         await renderTask.promise;
         if (cancelled) return;
 
@@ -149,6 +154,7 @@ export function PdfPageCanvas({
         const textLayerEl = textLayerRef.current;
         if (textLayerEl) {
           textLayerEl.innerHTML = "";
+          textLayerEl.style.setProperty("--scale-factor", String(viewport.scale));
           const pdfjs = await getPdfJs();
           const textContent = await page.getTextContent();
           if (cancelled) return;
@@ -161,14 +167,19 @@ export function PdfPageCanvas({
         }
 
         // Extract & cache structured text items for search, extraction, & Mode A native edit
-        if (!extractedPages[pageItem.sourcePageNumber!]) {
+        if (!useDocumentStore.getState().extractedPages[pageItem.sourcePageNumber!]) {
           const extracted = await extractPageTextContent(page, pageItem.sourcePageNumber!);
           if (!cancelled) {
             setExtractedPage(pageItem.sourcePageNumber!, extracted);
           }
         }
-      } catch {
-        // Ignore expected render cancellations on rapid zoom changes
+        if (!cancelled) setRenderError(null);
+      } catch (err) {
+        if (cancelled) return;
+        const name = err instanceof Error ? err.name : "";
+        if (name === "RenderingCancelledException") return;
+        console.error("PDF page render failed:", err);
+        setRenderError(err instanceof Error ? err.message : "Failed to render PDF page");
       }
     };
 
@@ -194,7 +205,6 @@ export function PdfPageCanvas({
     pageItem.sourcePageNumber,
     pageItem.rotation,
     zoom,
-    extractedPages,
     setExtractedPage,
   ]);
 
@@ -440,6 +450,12 @@ export function PdfPageCanvas({
           </div>
         ) : (
           <canvas ref={canvasRef} className="block h-full w-full" />
+        )}
+
+        {renderError && (
+          <div className="absolute inset-0 flex items-center justify-center bg-red-50/90 p-4 text-center text-xs text-red-700">
+            Unable to render page {pageNumber}: {renderError}
+          </div>
         )}
 
         {/* PDF.js Native Selectable Text Layer (active in select mode) */}

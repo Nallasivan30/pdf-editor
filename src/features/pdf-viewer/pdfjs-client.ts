@@ -5,13 +5,14 @@ import type { ExtractedPageText, ExtractedTextItem, OutlineNode, SearchMatch } f
 import { pdfJsTransformToNormalizedRect } from "@/lib/pdf/coordinates";
 import { uid } from "@/lib/utils";
 
-let pdfjsPromise: Promise<typeof import("pdfjs-dist")> | null = null;
+let pdfjsPromise: Promise<typeof import("pdfjs-dist/legacy/build/pdf.mjs")> | null = null;
 
 export async function getPdfJs() {
   if (!pdfjsPromise) {
-    pdfjsPromise = import("pdfjs-dist").then((pdfjs) => {
+    // Use legacy build for full compatibility with Firefox ESR and Safari
+    pdfjsPromise = import("pdfjs-dist/legacy/build/pdf.mjs").then((pdfjs) => {
       if (typeof window !== "undefined" && !pdfjs.GlobalWorkerOptions.workerSrc) {
-        pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
+        pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs?v=legacy6";
       }
       return pdfjs;
     });
@@ -27,6 +28,9 @@ export async function openPdfJsDocument(bytes: Uint8Array, password?: string): P
     data: copy,
     password,
     useWorkerFetch: false,
+    standardFontDataUrl: "/pdfjs/standard_fonts/",
+    cMapUrl: "/pdfjs/cmaps/",
+    cMapPacked: true,
   });
   return task.promise;
 }
